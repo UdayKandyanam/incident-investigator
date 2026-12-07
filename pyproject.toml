@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Read-only investigator for synthetic Kubernetes incidents, with runbook citations and human approval on every proposed action"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
