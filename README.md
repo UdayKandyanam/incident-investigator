@@ -127,7 +127,9 @@ confidence out of each.
 - Deterministic core, graph as orchestration. The rules and scoring are
   plain Python with no dependencies, so a diagnosis can be explained line
   by line and reproduced exactly. The graph adds structure for future
-  steps; it does not change answers.
+  steps; it does not change answers. See
+  [ADR 0001](docs/adr/0001-deterministic-core-before-langgraph.md) for
+  why the core comes first and the graph only calls it.
 - Evaluations as the quality gate. The case set ships with expected
   categories and expected evidence strings, and the test suite requires
   100 percent category accuracy on it. A rule change that breaks a case
