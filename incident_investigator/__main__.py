@@ -2,6 +2,7 @@
 
 Usage:
     python -m incident_investigator investigate <case.json>
+    python -m incident_investigator investigate <snapshot.json> --from-kubepulse
     python -m incident_investigator evaluate
 """
 
@@ -10,7 +11,22 @@ from __future__ import annotations
 import json
 import sys
 
-from . import core, evaluate
+from . import core, evaluate, kubepulse
+
+
+def _load_input(path, from_kubepulse):
+    """Load a case file, or a KubePulse snapshot when the flag is set."""
+    if from_kubepulse:
+        return kubepulse.load_kubepulse_case(path)
+    data = core.load_case(path)
+    if kubepulse.looks_like_kubepulse_snapshot(data):
+        print(
+            "this file looks like a KubePulse snapshot, not a case file; "
+            "run it again with --from-kubepulse",
+            file=sys.stderr,
+        )
+        return None
+    return data
 
 
 def format_diagnosis(diagnosis):
@@ -55,22 +71,34 @@ def main(argv=None):
         return 2
     command = argv[0]
     if command == "investigate":
-        if len(argv) != 2:
-            print("usage: python -m incident_investigator investigate <case.json>")
+        if len(argv) < 2 or len(argv) > 3 or (
+            len(argv) == 3 and argv[2] != "--from-kubepulse"
+        ):
+            print(
+                "usage: python -m incident_investigator investigate <case.json> "
+                "[--from-kubepulse]"
+            )
             return 2
-        case = core.load_case(argv[1])
+        case = _load_input(argv[1], len(argv) == 3)
+        if case is None:
+            return 2
         diagnosis = core.investigate_case(case)
         print(format_diagnosis(diagnosis))
         return 0
     if command == "evaluate":
         return evaluate.main()
     if command == "investigate-json":
-        if len(argv) != 2:
+        if len(argv) < 2 or len(argv) > 3 or (
+            len(argv) == 3 and argv[2] != "--from-kubepulse"
+        ):
             print(
-                "usage: python -m incident_investigator investigate-json <case.json>"
+                "usage: python -m incident_investigator investigate-json "
+                "<case.json> [--from-kubepulse]"
             )
             return 2
-        case = core.load_case(argv[1])
+        case = _load_input(argv[1], len(argv) == 3)
+        if case is None:
+            return 2
         diagnosis = core.investigate_case(case)
         print(json.dumps(diagnosis.to_dict(), indent=2))
         return 0

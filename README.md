@@ -108,6 +108,52 @@ confidence with a list of what to fetch next. Try it:
 .venv/bin/python -m incident_investigator investigate cases/case-08-ambiguous.json
 ```
 
+## KubePulse snapshots
+
+The investigator also reads a snapshot written by the KubePulse
+collect command, so the same rules run on a real cluster export. The
+snapshot stays a file on disk: the investigator never talks to a
+cluster and still runs nothing.
+
+```bash
+kubepulse collect --output snapshot.json
+.venv/bin/python -m incident_investigator investigate snapshot.json --from-kubepulse
+```
+
+The flag converts the snapshot first: camelCase keys become the
+snake_case shape the core reads, container waiting and terminated
+states become a reason and a last termination reason, and event
+objects become `pod/name` references. Jobs, cronjobs, and container
+metrics are left out, since no finding rule reads them. A file that
+looks like a snapshot but is passed without the flag is refused with
+a hint to add it.
+
+The test fixture `tests/fixtures/kubepulse-snapshot.json` is a copy of
+the KubePulse example snapshot, and this is the real output for it:
+
+```text
+Case: kubepulse-snapshot, KubePulse snapshot from demo-cluster
+Diagnosis: node_pressure (confidence: medium)
+Summary: A node is under resource pressure and pods are being evicted from it.
+
+Evidence:
+- node node-02 reports MemoryPressure
+- node node-03 reports DiskPressure
+
+Runbook sections:
+- runbooks/memory-pressure-and-oom.md, section "Symptoms"
+- runbooks/memory-pressure-and-oom.md, section "Prevention"
+
+Proposed actions (each one requires human approval):
+- Let the scheduler replace the evicted pods on a healthy node, or move them there directly [requires_approval: true]
+- Find what is consuming memory and disk on the pressured node and clear or cap it [requires_approval: true]
+- Add node capacity or rebalance resource requests if pressure repeats across nodes [requires_approval: true]
+```
+
+Confidence is medium here, not high: two pressured nodes score 10
+against 9 for the OOM killed worker, so the gap is too small to call
+it settled.
+
 ## The graph path
 
 The same four steps are also expressed as a LangGraph state graph in
@@ -143,8 +189,9 @@ confidence out of each.
 
 ## Limits
 
-- Input is a case file in this repo's snapshot format. It does not read a
-  live cluster, and it does not parse the output of other tools yet.
+- Input is a case file in this repo's snapshot format, or a snapshot
+  written by the KubePulse collect command with --from-kubepulse. It
+  does not read a live cluster.
 - The rules cover the seven categories above. Anything outside them, for
   example a slow application with no restarts, comes back as the closest
   match at low confidence or as no fault.
@@ -154,11 +201,9 @@ confidence out of each.
 
 ## Roadmap
 
-1. Accept a snapshot written by the KubePulse collect command as input,
-   so the investigator runs on a real cluster export, still read-only.
-2. Add case categories for probe failures and network policy faults, each
+1. Add case categories for probe failures and network policy faults, each
    with cases, expected evidence, and runbook sections.
-3. Add a small web view that renders the evaluation scorecard and one
+2. Add a small web view that renders the evaluation scorecard and one
    diagnosis page per case.
 
 ## Tests
@@ -167,8 +212,10 @@ confidence out of each.
 .venv/bin/python -m pytest -q
 ```
 
-34 tests with the agent extra installed, 32 plus the graph module skipped
+46 tests with the agent extra installed, 43 plus the graph tests skipped
 without it. They cover every case end to end, the approval flag on every
 proposed action, the low confidence behaviour on the ambiguous case, the
-evaluation score, citation targets, determinism, and a check that the
-investigator core contains no way to run a command.
+evaluation score, citation targets, determinism, a check that the
+investigator core contains no way to run a command, and the KubePulse
+snapshot conversion with its CLI flag, including the same category out
+of the core and the graph on a converted snapshot.
