@@ -11,7 +11,12 @@ ROOT = Path(__file__).resolve().parent.parent
 CASES_DIR = ROOT / "cases"
 RUNBOOKS_DIR = ROOT / "runbooks"
 
-GRAPH_CASE_IDS = ["case-02-crash-loop", "case-03-oom-killed"]
+GRAPH_CASE_IDS = [
+    "case-02-crash-loop",
+    "case-03-oom-killed",
+    "case-09-probe-failure",
+    "case-10-network-policy",
+]
 
 
 @pytest.mark.parametrize("case_id", GRAPH_CASE_IDS)

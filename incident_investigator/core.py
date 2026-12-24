@@ -23,6 +23,8 @@ CATEGORIES = (
     "unschedulable_resources",
     "bad_config",
     "node_pressure",
+    "probe_failure",
+    "network_policy_fault",
     "healthy_no_fault",
 )
 
@@ -36,6 +38,8 @@ SUMMARIES = {
     "unschedulable_resources": "Pods cannot be placed on any node, so they stay Pending.",
     "bad_config": "A pod references config that does not exist, so its container cannot be created.",
     "node_pressure": "A node is under resource pressure and pods are being evicted from it.",
+    "probe_failure": "A liveness or readiness probe keeps failing, so the container is killed or the pod never becomes ready.",
+    "network_policy_fault": "Pods are running but traffic between them fails, so a service cannot reach the service it depends on.",
     "healthy_no_fault": "No fault found. Pods are running, deployments are at full replicas, and nodes report no pressure.",
 }
 
@@ -70,6 +74,16 @@ PROPOSED_ACTIONS = {
         "Find what is consuming memory and disk on the pressured node and clear or cap it",
         "Add node capacity or rebalance resource requests if pressure repeats across nodes",
     ],
+    "probe_failure": [
+        "Read the probe response from the container logs and the probe endpoint by hand before changing the probe",
+        "Fix the endpoint or the probe settings, then watch the pod become ready and stay ready for ten minutes",
+        "Roll back the deployment if the probe began failing with the latest release",
+    ],
+    "network_policy_fault": [
+        "Confirm the target service is actually listening on the port the caller dials, before changing any policy",
+        "Read the NetworkPolicy objects in both namespaces and check whether the caller is allowed to reach the target",
+        "Open the missing allow rule in the policy, then confirm the call succeeds from the calling pod",
+    ],
     "healthy_no_fault": [],
 }
 
@@ -87,6 +101,16 @@ MISSING_DATA_BY_CATEGORY = {
         "the full pull error from the kubelet event",
         "the list of tags the build pushed to the registry",
     ],
+    "probe_failure": [
+        "the probe response body from the container logs at the time of the failure",
+        "the probe settings from the deployment: path, port, and timeout",
+        "whether the endpoint answers when called by hand from inside the pod",
+    ],
+    "network_policy_fault": [
+        "the NetworkPolicy objects in the caller and target namespaces",
+        "a test call from the calling pod to the target service, to see whether the port answers at all",
+        "whether the target service endpoints list any ready pods",
+    ],
 }
 
 GENERIC_MISSING_DATA = [
@@ -101,6 +125,8 @@ QUERY_TERMS = {
     "unschedulable_resources": "scheduling pending failedscheduling insufficient cpu requests capacity nodes",
     "bad_config": "config missing configmap secret not found startup container create",
     "node_pressure": "memory pressure evicted node capacity disk pressure pods",
+    "probe_failure": "probe liveness readiness failed http statuscode unhealthy not ready endpoint",
+    "network_policy_fault": "network policy connection timed out refused unreachable dns service traffic allowed",
 }
 
 STOPWORDS = {
@@ -207,6 +233,20 @@ def collect_findings(snapshot):
                 f"pod {pod_name} was Evicted from node {pod.get('node')}",
             ))
 
+        if pod.get("phase") == "Running" and pod.get("ready") is False:
+            for container in pod.get("containers", []) or []:
+                if (
+                    container.get("state") == "running"
+                    and container.get("reason") is None
+                ):
+                    findings.append(Finding(
+                        "probe_failure", 3,
+                        f"pod {pod_name} is Running but not ready and "
+                        f"container {container.get('name', 'unknown')} is "
+                        "running, which points at a failing readiness probe",
+                    ))
+                    break
+
         container_reasons = {
             c.get("reason") for c in pod.get("containers", []) or []
         }
@@ -242,6 +282,26 @@ def collect_findings(snapshot):
             findings.append(Finding(
                 "node_pressure", 4, f"event on {obj}: {message}",
             ))
+        if reason == "Unhealthy" and "liveness probe failed" in lowered:
+            findings.append(Finding(
+                "probe_failure", 7, f"event on {obj}: {message}",
+            ))
+        if reason == "Unhealthy" and "readiness probe failed" in lowered:
+            findings.append(Finding(
+                "probe_failure", 5, f"event on {obj}: {message}",
+            ))
+        if "connection timed out" in lowered:
+            findings.append(Finding(
+                "network_policy_fault", 5, f"event on {obj}: {message}",
+            ))
+        if "connection refused" in lowered:
+            findings.append(Finding(
+                "network_policy_fault", 5, f"event on {obj}: {message}",
+            ))
+        if "no route to host" in lowered:
+            findings.append(Finding(
+                "network_policy_fault", 5, f"event on {obj}: {message}",
+            ))
         if "not found" in lowered and (
             "configmap" in lowered or "secret" in lowered
         ):
@@ -258,6 +318,14 @@ def collect_findings(snapshot):
                 findings.append(Finding(
                     "node_pressure", 5,
                     f"node {node.get('name')} reports {condition.get('type')}",
+                ))
+            if (
+                condition.get("type") == "NetworkUnavailable"
+                and condition.get("status") == "True"
+            ):
+                findings.append(Finding(
+                    "network_policy_fault", 4,
+                    f"node {node.get('name')} reports NetworkUnavailable",
                 ))
 
     return findings

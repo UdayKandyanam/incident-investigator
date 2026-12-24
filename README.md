@@ -33,7 +33,9 @@ case snapshot -> finding rules -> cause scoring -> runbook retrieval -> diagnosi
 1. Finding rules scan the snapshot: waiting reasons such as
    CrashLoopBackOff and ImagePullBackOff, last termination reasons such
    as OOMKilled, FailedScheduling events, missing config references, node
-   pressure conditions, and pods that were evicted.
+   pressure conditions, pods that were evicted, Unhealthy probe events,
+   pods that run without becoming ready, and connection failures
+   between services.
 2. Each finding votes for a root cause category with a weight. The scores
    decide the category, and the gap between the top score and the rest,
    plus the total weight of evidence, decides the confidence.
@@ -44,7 +46,8 @@ case snapshot -> finding rules -> cause scoring -> runbook retrieval -> diagnosi
    would raise it.
 
 Root cause categories: image_pull_failure, crash_loop, oom_killed,
-unschedulable_resources, bad_config, node_pressure, healthy_no_fault.
+unschedulable_resources, bad_config, node_pressure, probe_failure,
+network_policy_fault, healthy_no_fault.
 
 ## Quick start
 
@@ -93,16 +96,22 @@ PASS  case-05-bad-config: expected bad_config, got bad_config (confidence high)
 PASS  case-06-node-pressure: expected node_pressure, got node_pressure (confidence high)
 PASS  case-07-healthy: expected healthy_no_fault, got healthy_no_fault (confidence high)
 PASS  case-08-ambiguous: expected crash_loop, got crash_loop (confidence low)
+PASS  case-09-probe-failure: expected probe_failure, got probe_failure (confidence high)
+PASS  case-10-network-policy: expected network_policy_fault, got network_policy_fault (confidence high)
 
-Cases passed: 8/8
-Category accuracy: 100% (8/8)
+Cases passed: 10/10
+Category accuracy: 100% (10/10)
 ```
 
-The case set is the interesting part. It has one case per category, one
-healthy cluster that should produce no fault, and one overnight restart
-case with thin evidence on purpose: the snapshot shows a restart count of
-3 and nothing else, so the honest answer is a tentative category at low
-confidence with a list of what to fetch next. Try it:
+The case set is the interesting part. It has one case per fault
+category, one healthy cluster that should produce no fault, and one
+overnight restart case with thin evidence on purpose: the snapshot
+shows a restart count of 3 and nothing else, so the honest answer is
+a tentative category at low confidence with a list of what to fetch
+next. The probe failure case has a checkout-api pod that never
+becomes ready while its liveness and readiness probes answer HTTP
+500. The network policy case has two healthy pods where the caller
+times out dialing the service it depends on. Try the ambiguous one:
 
 ```bash
 .venv/bin/python -m incident_investigator investigate cases/case-08-ambiguous.json
@@ -182,28 +191,27 @@ confidence out of each.
   fails the build.
 - Evidence before category. A diagnosis with no evidence strings is
   treated as a failure in evaluation, not just a wrong label.
-- Runbooks are part of the repo. Four short runbooks (image pull
+- Runbooks are part of the repo. Six short runbooks (image pull
   failures, crash loops, memory pressure and OOM kills, scheduling
-  failures) are written for this project, and citations resolve to real
-  files and real section headings, which a test checks.
+  failures, probe failures, network policy faults) are written for this
+  project, and citations resolve to real files and real section
+  headings, which a test checks.
 
 ## Limits
 
 - Input is a case file in this repo's snapshot format, or a snapshot
   written by the KubePulse collect command with --from-kubepulse. It
   does not read a live cluster.
-- The rules cover the seven categories above. Anything outside them, for
+- The rules cover the nine categories above. Anything outside them, for
   example a slow application with no restarts, comes back as the closest
   match at low confidence or as no fault.
 - BM25 retrieval is lexical. It ranks the sections that share words with
-  the findings, which is enough for four runbooks and would need help at
+  the findings, which is enough for six runbooks and would need help at
   forty.
 
 ## Roadmap
 
-1. Add case categories for probe failures and network policy faults, each
-   with cases, expected evidence, and runbook sections.
-2. Add a small web view that renders the evaluation scorecard and one
+1. Add a small web view that renders the evaluation scorecard and one
    diagnosis page per case.
 
 ## Tests
@@ -212,10 +220,12 @@ confidence out of each.
 .venv/bin/python -m pytest -q
 ```
 
-46 tests with the agent extra installed, 43 plus the graph tests skipped
+66 tests with the agent extra installed, 61 plus the graph tests skipped
 without it. They cover every case end to end, the approval flag on every
 proposed action, the low confidence behaviour on the ambiguous case, the
 evaluation score, citation targets, determinism, a check that the
-investigator core contains no way to run a command, and the KubePulse
+investigator core contains no way to run a command, the KubePulse
 snapshot conversion with its CLI flag, including the same category out
-of the core and the graph on a converted snapshot.
+of the core and the graph on a converted snapshot, and the probe failure
+and network policy fault rules, including the events that should not
+score for either category.
