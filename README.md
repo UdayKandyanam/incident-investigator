@@ -163,6 +163,42 @@ Confidence is medium here, not high: two pressured nodes score 10
 against 9 for the OOM killed worker, so the gap is too small to call
 it settled.
 
+## The web view
+
+The scorecard and the case pages are also available as a small web view,
+built with the standard library only. It binds to loopback by default and
+reads the case files on each request, so it stays read-only like the rest
+of the project:
+
+```bash
+.venv/bin/python -m incident_investigator serve
+```
+
+```text
+serving incident investigator on http://127.0.0.1:8080
+```
+
+`GET /` renders the scorecard as a table, with one row per case and a link
+to its diagnosis page. `GET /cases/case-02-crash-loop` renders that case:
+category, confidence, summary, evidence, the score each category earned,
+runbook citations, proposed actions, and, for the low confidence case,
+the data that would raise confidence. An unknown case or path returns 404.
+The ambiguous case page reads, in part:
+
+```text
+case-08-ambiguous: Indexer restarted a few times overnight, cause unclear
+Diagnosis: crash_loop (confidence: low)
+Summary: A container starts, exits, and restarts in a loop.
+Evaluation: expected crash_loop, got crash_loop PASS
+
+Evidence:
+- pod catalog-indexer-4c3b2a1f9-m7j5v container catalog-indexer has restart count 3 with no recorded termination reason, which points to repeated exits
+```
+
+`--host` and `--port` change the bind address and port; the port must be
+between 1 and 65535. Every value on a page is escaped, so case text can
+never break out of the markup.
+
 ## The graph path
 
 The same four steps are also expressed as a LangGraph state graph in
@@ -209,18 +245,13 @@ confidence out of each.
   the findings, which is enough for six runbooks and would need help at
   forty.
 
-## Roadmap
-
-1. Add a small web view that renders the evaluation scorecard and one
-   diagnosis page per case.
-
 ## Tests
 
 ```bash
 .venv/bin/python -m pytest -q
 ```
 
-66 tests with the agent extra installed, 61 plus the graph tests skipped
+77 tests with the agent extra installed, 72 passed and 2 skipped
 without it. They cover every case end to end, the approval flag on every
 proposed action, the low confidence behaviour on the ambiguous case, the
 evaluation score, citation targets, determinism, a check that the
@@ -228,4 +259,7 @@ investigator core contains no way to run a command, the KubePulse
 snapshot conversion with its CLI flag, including the same category out
 of the core and the graph on a converted snapshot, and the probe failure
 and network policy fault rules, including the events that should not
-score for either category.
+score for either category. The web view tests cover the scorecard rows
+and totals, the case page contents, HTML escaping, the serve flag
+parsing, and the live server over real HTTP, including the 404 for an
+unknown case.
