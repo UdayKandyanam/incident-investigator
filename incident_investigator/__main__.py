@@ -4,6 +4,7 @@ Usage:
     python -m incident_investigator investigate <case.json>
     python -m incident_investigator investigate <snapshot.json> --from-kubepulse
     python -m incident_investigator evaluate
+    python -m incident_investigator serve [--host 127.0.0.1] [--port 8080]
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import core, evaluate, kubepulse
+from . import core, evaluate, kubepulse, web
 
 
 def _load_input(path, from_kubepulse):
@@ -87,6 +88,19 @@ def main(argv=None):
         return 0
     if command == "evaluate":
         return evaluate.main()
+    if command == "serve":
+        try:
+            host, port = web.parse_serve_args(argv[1:])
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            print(
+                "usage: python -m incident_investigator serve "
+                "[--host 127.0.0.1] [--port 8080]",
+                file=sys.stderr,
+            )
+            return 2
+        web.serve(host=host, port=port)
+        return 0
     if command == "investigate-json":
         if len(argv) < 2 or len(argv) > 3 or (
             len(argv) == 3 and argv[2] != "--from-kubepulse"
